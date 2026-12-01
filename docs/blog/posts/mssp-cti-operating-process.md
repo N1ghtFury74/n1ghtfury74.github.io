@@ -26,6 +26,11 @@ description: >
 
 <!-- more -->
 
+<figure markdown>
+  [![The whole MSSP operating model on one canvas — the client and service foundation, the five security functions with CTI marked NOW and threat hunting, detection engineering, monitoring and incident response marked PLANNED, each showing what it does, where AI may assist and what a human owns, above the shared service layer, the AI augmentation layer, human ownership and control, the trust and data boundaries, and the series roadmap](mssp-cti-diagrams/00-the-ai-augmented-mssp.png){ loading=lazy }](mssp-cti-diagrams/00-the-ai-augmented-mssp.png){ title="Open the full-resolution diagram" }
+  <figcaption markdown="span">**The whole series on one canvas** — five security functions, one service model, and AI assisting at named steps rather than everywhere. Only CTI is designed in this series so far; the other four are marked **PLANNED** because they are.</figcaption>
+</figure>
+
 !!! info "This Is Part 1 of Two"
     Part 1 is the **process**: how a managed CTI service is structured, how one client's
     profile becomes a PIR catalogue, and exactly where AI assists and where a human signs.
@@ -62,7 +67,7 @@ description: >
     - **This is Part 1 of two.** It covers *the process* — the service model, the lifecycle, the client profile and the six PIRs
     - **Part 2** covers *the build* — the open-source stack, the architecture, and the phased delivery
     - **The arc here:** why CTI first → collect once, assess per client → the six-phase lifecycle → one client's profile → six PIRs → who approves what
-    - **The device:** a fictional GCC MSSP (**Dhowline Cyber Defence**) and a fictional client (**Tarfa Digital Systems**, *TDS*), so the design can be shown end to end. Every threat actor, advisory and event is real and cited
+    - **The device:** a fictional GCC MSSP (**Dhowline Cyber Defence**) and a fictional client (**Tarfa Digital Systems**, *TDS*), so the design can be shown end to end. Every advisory, event and source is real and cited
     - **Read time:** ~47 minutes
     - **Audience:** CTI analysts and leads, SOC managers, detection engineers, threat hunters, anyone standing up an intelligence function
     - **Prerequisites:** familiarity with the intelligence lifecycle and MITRE ATT&CK helps, but nothing is assumed
@@ -93,10 +98,12 @@ description: >
     writing about anyone real. Both operate across the GCC; I have deliberately not placed
     either in a named country, because the design should not depend on one.
 
-    **Everything threatening in this post is real**: MuddyWater, OilRig, APT33, Cyber
-    Av3ngers, Handala, Nasir Security, the CISA advisory **AA26-097A**, and the March 2026
-    strikes on AWS Middle East regions. All of it is cited at the end, and every claim there
-    was checked against its source rather than carried over on trust.
+    **Everything threatening in this post is real** — the regional escalation, the
+    hacktivist surge, the CISA advisory **AA26-097A**, and the March 2026 strikes on AWS
+    Middle East regions. All of it is cited at the end, and every claim there was checked
+    against its source rather than carried over on trust. **Named threat groups are
+    deliberately absent from the design**: identifying them is what PIR-01 produces, and a
+    design that arrives with the answer already filled in has skipped its own process.
 
 ??? abstract "Table of Contents — Part 1"
     1. **How to read this part**
@@ -189,7 +196,7 @@ Dhowline is a managed security service provider operating across the GCC. It alr
 the new service, and TDS is its first client.
 
 <figure markdown>
-  [![Dhowline Cyber Defence with its five existing services and managed CTI as the new sixth, its client base across software providers, banking, government and healthcare, and Tarfa Digital Systems as the first CTI client with its sector, size, existing services and Advanced tier](mssp-cti-diagrams/01-dhowline-and-the-client.png){ loading=lazy }](mssp-cti-diagrams/01-dhowline-and-the-client.png){ title="Open the full-resolution diagram" }
+  [![Dhowline Cyber Defence with its five existing services and managed CTI as the new sixth, its client base across software providers, banking, government and healthcare, and Tarfa Digital Systems as the first CTI client, with what it builds, who its customers are, its headcount and the five Dhowline services it already takes](mssp-cti-diagrams/01-dhowline-and-the-client.png){ loading=lazy }](mssp-cti-diagrams/01-dhowline-and-the-client.png){ title="Open the full-resolution diagram" }
   <figcaption markdown="span">**The provider and the client** — CTI is the sixth service Dhowline sells TDS, and the only one that tasks the other five.</figcaption>
 </figure>
 
@@ -244,7 +251,7 @@ benefits from, and layers client PIRs on top of it.
 | | Standing requirements (service-wide) | Client PIRs (per client) |
 |---|---|---|
 | **Purpose** | Keep a baseline picture every client benefits from | Answer the questions one client's decisions depend on |
-| **Examples** | Ransomware leak-site activity in the region; actively exploited CVEs (CISA KEV); new Iran-nexus campaigns; hacktivist channel activity | TDS PIR-01 to PIR-06 in this post |
+| **Examples** | Ransomware leak-site activity in the region; actively exploited CVEs (CISA KEV); new state-aligned campaigns against providers in the region; hacktivist channel activity | TDS PIR-01 to PIR-06 in this post |
 | **Owner** | Head of CTI | Client CTI Lead, approved by the client's CISO |
 | **Tasking** | Drives shared collection and source selection | Selects, ranks and tunes shared collection; adds client watchlists |
 | **Review** | Quarterly | Quarterly and on trigger events |
@@ -577,7 +584,7 @@ matters later, because it is also the rule that governs what may be sent to an e
 ### Crown Jewels
 
 <figure markdown>
-  [![TDS's crown jewels arranged across three zones — corporate IT with identity and endpoints, the engineering estate with source code, CI/CD runners and signing keys, and the customer-facing delivery estate with multi-tenant environments and privileged support access — each annotated with its main threat](mssp-cti-diagrams/05-the-client.png){ loading=lazy }](mssp-cti-diagrams/05-the-client.png){ title="Open the full-resolution diagram" }
+  [![TDS's crown jewels arranged across three zones — corporate IT with identity and endpoints, the engineering estate with source code, CI/CD runners and signing keys, and the customer-facing delivery estate with multi-tenant environments and privileged support access — each listing what an attacker would be reaching for, and a fourth panel giving the categories of actor that want it and the claims that follow](mssp-cti-diagrams/05-the-client.png){ loading=lazy }](mssp-cti-diagrams/05-the-client.png){ title="Open the full-resolution diagram" }
   <figcaption markdown="span">**The client** — every PIR in this programme traces back to one of these assets and the way an actor would reach it.</figcaption>
 </figure>
 
@@ -686,30 +693,41 @@ catalogue covers it only incidentally.
 | Regional cloud capacity loss | A standing PIR-06 scenario, and a Part 2 architecture decision |
 | Developer-heavy workforce | Named as the catalogue's weakest coverage, with a review date |
 
-### The Actors This Put in Front of TDS
+### What the Context Demands We Be Able to See
 
 <figure markdown>
-  [![The sequence from the 28 February 2026 strikes through the hacktivist surge, around sixty active groups including pro-Russian ones by early March and the drone strikes on AWS Middle East regions, beside the actor groups relevant to a software provider each tagged with the PIRs it drives](mssp-cti-diagrams/06-the-threat-landscape.png){ loading=lazy }](mssp-cti-diagrams/06-the-threat-landscape.png){ title="Open the full-resolution diagram" }
+  [![The sequence from the February 2026 strikes through the hacktivist surge, around sixty active groups including pro-Russian ones by early March and the drone strikes on AWS Middle East regions, beside the categories of threat activity a software provider has to be able to see, each tagged with the PIRs it drives](mssp-cti-diagrams/06-the-threat-landscape.png){ loading=lazy }](mssp-cti-diagrams/06-the-threat-landscape.png){ title="Open the full-resolution diagram" }
   <figcaption markdown="span">**The landscape** — for a provider, the threat is not only what targets you, but what targets the people you build for.</figcaption>
 </figure>
 
-| Actor or group | Affiliation | Relevance to TDS | PIRs |
-|---|---|---|---|
-| **MuddyWater** | Iran (MOIS) | Espionage and access operations; abuse of legitimate remote monitoring and management tooling — the technique that turns a service provider into a route to its customers. New AI-assisted malware families reported in 2026 | 01, 03, 05 |
-| **OilRig (APT34)** | Iran (MOIS) | Long-running espionage against Gulf government and energy targets — several of which are TDS customers | 01, 05 |
-| **APT33 (Peach Sandstorm)** | Iran (IRGC) | Password spraying against identity providers; TDS's hybrid identity is the gateway to its build and customer-access paths | 01, 03 |
-| **Cyber Av3ngers** (Storm-0784, CL-STA-1128) | Iran (IRGC-CEC) | Attacks on internet-exposed PLCs; **CISA advisory AA26-097A** documents disruption of Rockwell Automation and Allen-Bradley devices across energy, water and other sectors. TDS does not run these — **its customers do**, which makes this customer context TDS is contractually exposed to | 05, 06 |
-| **Handala** (Void Manticore, Banished Kitten) | Iran (MOIS-linked persona) | Hack-and-leak and destructive operations; publishes claims quickly, which is precisely the pressure claim validation exists to absorb | 02, 03 |
-| **Nasir Security** | Pro-Iran | Claims against Gulf companies; Resecurity notes the claims could be fake | 03 |
-| **Hacktivist proxies** (Cyber Islamic Resistance / 313 Team, DieNet, FAD Team) | Iran-aligned | DDoS, defacement and claimed access across the region | 02, 03 |
-| **Ransomware affiliates and access brokers** | Criminal | Sell access to service providers specifically, because one foothold resells many times. Conflict-themed and vendor-brand phishing | 03, 05 |
+!!! warning "No named groups here, deliberately"
+    An earlier draft of this post carried a table of named threat groups against
+    this client. I have taken it out, because **naming the adversaries is PIR-01's
+    output, not the design's input.** A programme that arrives with its answer
+    already written has not been designed; it has been decorated.
 
-!!! danger "The access broker is the actor that makes this profile specific"
-    For an energy operator, a broker selling VPN access is a problem. For TDS, a broker
-    selling *TDS* access is a problem **for every customer TDS serves**, and TDS will learn
-    about it from a forum listing rather than from its own telemetry. That is why PIR-03 is
-    P1, why public code and underground access listings are first-phase collection in Part 2,
-    and why the exposure workflow hands straight to IR rather than to a ticket queue.
+    What the design legitimately needs is the *shape* of the threat — the
+    behaviours the collection plan has to be able to surface — so that the PIRs,
+    the sources and the watchlists can be set. The attribution comes later, from
+    running the process, and it comes with a confidence level attached.
+
+| Category of activity | Why a provider specifically has to see it | PIRs |
+|---|---|---|
+| **State-aligned espionage against service providers** | Abuse of legitimate remote monitoring and management tooling is the technique that turns a provider into a route to its customers. It looks like administration, which is why it has to be hunted rather than alerted on | 01, 03, 05 |
+| **Identity-led intrusion** | Password spraying and token theft against an identity provider reach the build pipeline and the customer-access path in one step. For TDS, identity is not a perimeter, it is the gateway | 01, 03 |
+| **Access brokerage** | A broker selling *provider* access is selling a path into every customer at once, and TDS learns about it from a listing rather than from its own telemetry | 03, 05 |
+| **Hack-and-leak and public claims** | Claims arrive faster than answers and are made against providers precisely because the audience is the provider's customers | 02, 03 |
+| **Destructive and disruptive operations** | Wipers and disruption at a peer provider are the clearest warning TDS will get, and they arrive through reporting rather than through its own estate | 02 |
+| **Criminal extortion and supply-chain tampering** | Ransomware affiliates and malicious-package operators both convert one foothold into leverage over many downstream organisations | 03, 05 |
+| **Threat to the operators TDS serves** | Government advisories document disruption of control systems in the sectors TDS builds for. TDS does not run those devices; its contracts and its reputation are still exposed to them | 05, 06 |
+
+!!! danger "Access brokerage is the category that makes this profile specific"
+    For most organisations a broker selling VPN access is a problem. For TDS, a
+    broker selling *TDS* access is a problem **for every customer TDS serves** —
+    and it is discoverable in public before it is detectable internally. That is
+    why PIR-03 is P1, why public code and underground access listings are
+    first-phase collection in Part 2, and why the exposure workflow hands straight
+    to IR rather than to a ticket queue.
 
 ### From Profile to PIRs
 
@@ -730,7 +748,7 @@ something in the profile or the context demanded it.
 ## The PIR Catalogue
 
 <figure markdown>
-  [![The six TDS PIRs as a single catalogue, each showing its intelligence question, CTI level, priority and primary consumers, with PIR-01 feeding five internal Dhowline teams and PIR-06 aggregating the other five](mssp-cti-diagrams/07-the-pir-catalogue.png){ loading=lazy }](mssp-cti-diagrams/07-the-pir-catalogue.png){ title="Open the full-resolution diagram" }
+  [![The six TDS PIRs as a single catalogue, each showing its intelligence question, its CTI level and priority, and the named consumers that receive its output, above the response clocks for P1, P2 and P3](mssp-cti-diagrams/07-the-pir-catalogue.png){ loading=lazy }](mssp-cti-diagrams/07-the-pir-catalogue.png){ title="Open the full-resolution diagram" }
   <figcaption markdown="span">**The catalogue** — six questions, each with a level, a domain set, a consumer and a trigger. Nothing is collected that does not answer one of them.</figcaption>
 </figure>
 
@@ -809,7 +827,7 @@ six different artifacts.**
 | Consumer | What they receive and do with it |
 |---|---|
 | **Detection Engineering** | Prioritised techniques with telemetry needs and detection logic approach; builds and tests detections; reports coverage back |
-| **Threat Hunting** | Hypothesis packs per actor — for example remote-monitoring-tool abuse consistent with MuddyWater tradecraft, or unexpected changes to build definitions from a developer workstation; runs hunts and reports findings |
+| **Threat Hunting** | Hypothesis packs per profiled actor — for example remote-monitoring-tool abuse matching the tradecraft in that actor's reporting, or unexpected changes to build definitions from a developer workstation; runs hunts and reports findings |
 | **SOC monitoring (24x7)** | Watchlists, actor-specific triage notes and escalation hints for alerts that match a profiled actor's behaviour |
 | **Incident Response** | Actor annex for IR playbooks: likely initial access, persistence, destructive capability, and containment priorities that account for customer-facing blast radius |
 | **VAPT and Red Team** | Adversary emulation scenarios mapped to ATT&CK for purple-team exercises and red-team planning |
@@ -1329,7 +1347,7 @@ it was corrected in the text above rather than quietly dropped.
 
     - **ACLED** — [*Gulf critical infrastructure presents lasting vulnerability for Iran to exploit*](https://acleddata.com/report/gulfs-critical-infrastructure-presents-lasting-vulnerability-iran-exploit) (4 August 2026) — the regional targeting pattern, concentrated on oil and gas.
     - **Unit 42** — [*Iranian cyber activity in 2026*](https://unit42.paloaltonetworks.com/?p=174415) — **Verified:** "a surge in hacktivist activity, with some estimates of 60 individual groups active, including pro-Russian groups" as of 2 March 2026, plus defacement, DDoS, exfiltration and wiper activity. **Correction:** this page does *not* say Gulf incidents were unverifiable claims — it does not use the word "Gulf" at all — and an earlier draft attributed that to it in error.
-    - **CISA and partners** — [*AA26-097A: Iranian-Affiliated Cyber Actors Exploit Programmable Logic Controllers*](https://www.ic3.gov/CSA/2026/260722.pdf) (7 April 2026, updated 22 July 2026) — **Verified:** Cyber Av3ngers, Rockwell Automation, Allen-Bradley, IRGC, Unitronics, and disruption across energy, water and other sectors all appear in the advisory. Cited here as **customer context**: TDS does not operate these devices, its customers do.
+    - **CISA and partners** — [*AA26-097A: Iranian-Affiliated Cyber Actors Exploit Programmable Logic Controllers*](https://www.ic3.gov/CSA/2026/260722.pdf) (7 April 2026, updated 22 July 2026) — **Verified:** the advisory documents disruption of Rockwell Automation and Allen-Bradley control systems across energy, water and other sectors. Cited here for the **sector context** it establishes, not for its attribution: TDS does not operate these devices, and naming the group behind them is PIR-01's job rather than this document's.
     - **Rapid7** — [*Iran's cyber playbook in the escalating regional conflict*](https://www.rapid7.com/blog/post/tr-iran-cyber-playbook-escalating-regional-conflict/) · **SecurityWeek** — [*Iran readied cyberattack capabilities*](https://www.securityweek.com/iran-readied-cyberattack-capabilities-for-response-prior-to-epic-fury/amp/) (behind bot protection; not verifiable here).
     - **Anomali** — [*Iran's cyber war enters a new phase*](https://www.anomali.com/blog/irans-cyber-war-enters-a-new-phase-state-directed-destruction-synchronized-strikes-and-the-24-hour-reconstitution-problem) — the MuddyWater AI-assisted malware families, and the remote-tooling tradecraft that makes a provider a route to its customers.
     - **Securonix** — [*Shadow Fronts: the pro-Iran hacktivist ecosystem in 2026*](https://connect.securonix.com/threat-research-intelligence-62/shadow-fronts-the-pro-iran-hacktivist-ecosystem-driving-disruption-doxxing-and-ot-targeting-in-2026-436) — the proxy groups behind the DDoS, defacement and claimed access.

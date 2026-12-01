@@ -64,10 +64,11 @@ description: >
 !!! abstract "At a Glance"
     - **This is Part 2 of two.** It covers *the build* — tools, architecture, AI placement, infrastructure and staging
     - **Part 1** covers *the process* — the service model, the lifecycle, the client profile and the six PIRs
-    - **The arc here:** what is missing today → stage it on triggers → tools per PIR → where AI sits → the architecture → compute → phases → decisions
+    - **The arc here:** what is missing today → stage it on triggers → tools per PIR → where AI sits → **why OpenCTI collects and the model does not** → retrieval, MCP and how far an agent may go → the architecture → compute → phases → decisions
+    - **The philosophy, stated once:** the knowledge graph is the collector and the system of record; the model is an assistant that validates and enriches what the graph already holds. Everything about retrieval, tools and agents follows from that
     - **Everything in Stage 1 is open source and free.** OpenCTI Community Edition, MISP, the AIL framework, Vulnerability-Lookup, Shuffle, TruffleHog. Only model usage is pay-per-use
     - **Bottom line:** two EC2 instances, 32 vCPU, 128 GiB, ~2 TB, **no GPU**, in a region outside the conflict zone. First exposure advisory in week 6, first validated claim in week 8, all six PIRs at CTI2 by week 26
-    - **Read time:** ~30 minutes
+    - **Read time:** ~45 minutes
     - **Audience:** CTI engineers and leads, security architects, anyone costing or building an intelligence platform
     - **Prerequisites:** Part 1. Familiarity with STIX/TAXII and containerised deployments helps
 
@@ -84,6 +85,9 @@ description: >
     4. **The PIRs and the tools that serve them**
     5. **Lifecycle implementation** — where Part 1's control points and quality gates live in the tooling
     6. **AI-assisted analysis** — after ingestion, on available models, under enforced data rules
+        - *OpenCTI collects, the model does not* — the eight guarantees, and the limits behind the decision
+        - *Retrieval* — scope, traversal, hybrid search, reranking, budget, grounding
+        - *Tools, MCP and agents* — the tool list as the permission boundary, and the bounded loop
     7. **Standards and data exchange**
     8. **The architecture** — hosting region, two cloud accounts, data flows
     9. **The tool stack** — choices, alternatives, and the overlaps deliberately avoided
@@ -114,6 +118,8 @@ figure a vendor publishes) or **estimated** (a judgement I made and am accountab
     | Matching happens **locally** so the attack surface does not leak | Self-hosted Vulnerability-Lookup rather than a public API call |
     | **One client's context pack at a time** | Prompt assembly reads one pack; there is no code path that merges two |
     | The P1 clock is **2 hours to initial assessment** | On-call rota from Phase 1, and Shuffle paging rather than a ticket queue |
+    | The graph is the **single source of truth**, and AI never holds the only copy | The retrieval path runs over the graph; embeddings are computed locally and the vector index stays in the hub |
+    | AI has **no authority** — it cannot approve, escalate or push a blocking action | Two MCP servers with separate tokens, and no tool for delete, merge, publish or any push outside OpenCTI |
     | Cross-border data protection limits | Drives the hosting region decision |
 
 In one line: *what is missing → stage it → tools per PIR → where AI sits → the architecture →
@@ -289,7 +295,7 @@ to through their APIs, with **no GPU and no fixed model choice**. It is used mai
 analysis, and selectively in collection to flag irrelevant findings.
 
 <figure markdown>
-  [![The four-step AI placement — collect from AIL, TruffleHog, Vulnerability-Lookup and connectors; ingest everything into OpenCTI as STIX 2.1; the AI service reads records plus the TDS context pack through a model gateway and writes drafts back; an analyst validates and a named approver releases — with the data rules showing what may and may not leave the environment](mssp-stack-diagrams/05-ai-after-ingestion.png){ loading=lazy }](mssp-stack-diagrams/05-ai-after-ingestion.png){ title="Open the full-resolution diagram" }
+  [![The four-step AI placement — collect from AIL, TruffleHog, Vulnerability-Lookup and connectors; ingest everything into OpenCTI as STIX 2.1; the AI service retrieves a scope-filtered set plus the TDS context pack and reads it through a model gateway, then writes drafts back; an analyst validates and a named approver releases — with the data rules showing what may and may not leave the environment](mssp-stack-diagrams/05-ai-after-ingestion.png){ loading=lazy }](mssp-stack-diagrams/05-ai-after-ingestion.png){ title="Open the full-resolution diagram" }
   <figcaption markdown="span">**AI after ingestion** — the knowledge graph stays the single source of truth, so every AI output traces to the sources it was built from.</figcaption>
 </figure>
 
@@ -309,14 +315,268 @@ logged, not deleted. AI assistance starts in Phase 3, at week 12; until then tri
     audited, re-run, or used to measure the AI's own agreement rate. Ingest first and the
     graph holds everything — including what the model got wrong.
 
+### OpenCTI Collects. The Model Does Not.
+
+!!! question "The Problem"
+    Most AI-and-CTI designs I read start with the model: it reads the feeds, decides what
+    matters and writes the brief. That design cannot tell you where a fact came from, cannot
+    tell you what changed since yesterday, and cannot be re-run to produce the same answer
+    twice. The question was never whether a model *can* read a threat report. It is what a
+    collection function has to **guarantee**, and which of those guarantees a model is
+    structurally able to hold.
+
+This is the load-bearing decision in Part 2, so I will state it plainly before describing any
+machinery. **OpenCTI is the collector. The model is an assistant working on what OpenCTI has
+already collected.** Not the reverse, and not both at once.
+
+<figure markdown>
+  [![Eight guarantees a collection function has to hold — persistence, identity, provenance, queryability, diff, replay, audit and scale — each answered by the OpenCTI knowledge graph and each unanswerable by a model context window, with the closing line that a context window is a working surface rather than a store](mssp-stack-diagrams/09-opencti-collects.png){ loading=lazy }](mssp-stack-diagrams/09-opencti-collects.png){ title="Open the full-resolution diagram" }
+  <figcaption markdown="span">**Why the graph collects** — a context window is working memory. It is not storage, and a collection function is a storage problem before it is a reasoning problem.</figcaption>
+</figure>
+
+**Input:**
+
+- Everything the collection layer produces: connector output, TAXII 2.1 pulls, AIL framework findings, TruffleHog hits, vendor and government advisories, and the analyst notes written around them.
+
+**Approach — Let the Graph Hold the Truth, and Let the Model Work on It**
+
+A knowledge graph and a context window look like the same kind of thing. Both hold text, and
+both let you ask questions of it. They are not the same kind of thing at all. A graph is
+**storage** — persistent, addressable, diffable, and the same tomorrow as it is today. A
+context window is **working memory** — bounded, assembled for one call, and gone the moment
+that call returns.
+
+| What collection has to guarantee | The OpenCTI graph | A model context window |
+|---|---|---|
+| **Persistence** — what was collected in March is still here in November | Objects persist until deleted, with their history | Nothing survives the call |
+| **Identity** — one actor is one object, however many reports mention it | STIX IDs, with deduplication and merging on ingest | The same actor is a fresh string in every prompt |
+| **Provenance** — every claim traces to the source it came from | Each object carries its source reference, confidence and marking | The model can cite only what was placed in the prompt — and will cite it whether or not it was there |
+| **Queryability** — "every exposure for this client since Tuesday" | A graph query, in milliseconds | A prompt that must re-read everything, at cost, with no completeness guarantee |
+| **Diff** — what changed since the last run | Timestamps and revisions make the delta computable | A window has no yesterday |
+| **Replay** — re-run last quarter's assessment against today's knowledge | Re-query and re-render | The model version and the sampling both moved underneath you |
+| **Audit** — show me exactly what this conclusion was built from | The logged retrieval set, object by object | The prompt, if someone kept it |
+| **Scale** — collection only ever grows | Bounded by disk and index | Bounded by the window |
+
+!!! warning "The limits I am designing around, not complaining about"
+    None of these are defects in the models. They are properties of what a model *is*, and a
+    design that ignores them does not become more ambitious, only less honest.
+
+    - **The context window is a budget, not a drive.** Even the largest windows available in 2026 are measured in hundreds of thousands of tokens, while a collection function's corpus is measured in gigabytes and only grows. The window is a surface you assemble for one question.
+    - **Recall degrades inside a long context.** Liu et al. measured this and named it: performance "is often highest when relevant information occurs at the beginning or end of the input context" and "significantly degrades when models must access relevant information in the middle of long contexts". So "just put it all in the prompt" is not even a correct use of the budget you have.
+    - **Generation is not deterministic.** The same prompt can produce a different answer on a different day, a different model version or a different provider. A collector that cannot reproduce its own output is not a collector.
+    - **There is no stable identity.** Two reports naming the same group are two strings to a model. Deduplication, merging and aliasing are database operations, and that is where they belong.
+    - **Cost and latency scale with tokens.** A connector that polls a feed on a cron costs effectively nothing to run. Re-reading the same corpus through a model every time anyone asks a question costs money on every question.
+    - **Rate limits are real.** Collection has to keep running during an incident, which is exactly when a shared provider endpoint is least predictable.
+    - **A window has no diff.** "What is new since the last brief" is a query over stored state. There is nothing to subtract from in a prompt.
+    - **The input is hostile by design.** Underground posts, leak-site text and repository content are written by adversaries. Pointing a model directly at them and letting it act on what it reads is the collection design and the vulnerability in one step.
+
+**So what is AI actually for in collection?** Two jobs, both performed **after** ingestion,
+both recorded, and both reversible:
+
+| Job | What it means here | Why it is safe in this position |
+|---|---|---|
+| **Validate** | Judge whether a hit that already exists in the graph is relevant to this client's PIRs, and say why | The hit is already stored, so a wrong judgement loses nothing. Discards are logged, not deleted, and sampled weekly |
+| **Enrich** | Translate a post, summarise a report, extract entities and propose ATT&CK mappings on top of a stored object | Enrichment is written to its own fields as a suggestion, never over a collected value, so it can be removed without losing the source |
+
+Everything else people reach for AI to do in collection — deciding what to fetch, holding what
+was fetched, remembering what it saw last week — is a database's job, and OpenCTI already does
+it better than any prompt will.
+
+**Engineering consideration — Where This Still Goes Wrong**
+
+- **A stored discard that nobody reads is a deleted discard in practice.** Logging the discarded set satisfies the audit requirement and nothing else. A weekly hand-reviewed sample, with the agreement rate reported in the monthly brief, is what turns it back into a control.
+- **Enrichment that writes into source fields destroys the distinction the whole design rests on.** AI values live in their own fields. If that ever becomes inconvenient enough to "simplify", the design has quietly been reversed.
+- **The graph becomes the single point of failure the model was never allowed to be.** That is an accepted trade, and it is why backup and recovery below is not an afterthought.
+- **This holds the model to a lower ceiling than the market is currently selling.** I think that is right for a service whose product is assessments other people act on, but it is a choice rather than a law, and it should be re-argued at each review rather than inherited.
+
+**Output and handoff:**
+
+- A graph that is complete, queryable and auditable, and a model that never holds the only copy of anything.
+
+The important distinction is that **the model is never the system of record, so the model
+being wrong is always recoverable.**
+
+!!! tip "And this is why there is no fine-tuning in this design"
+    Fine-tuning bakes a snapshot of the threat picture into weights. The picture changes
+    weekly, the weights do not, and nothing in a fine-tuned answer can be traced back to a
+    source object. Retrieval keeps the answer exactly as current as the graph, and keeps every
+    sentence pointing at something a human can open. For a function whose output is an
+    assessment someone else will act on, that traceability is worth more than any accuracy a
+    fine-tune would buy.
+
+---
+
+### Retrieval: What the Model Is Allowed to See
+
+!!! question "The Problem"
+    Once the graph holds everything, the question inverts. The model cannot see all of it, so
+    something has to choose what goes into each prompt. That choice is an accuracy control and
+    a confidentiality control at the same time — and in most deployments it is a similarity
+    search and a hope.
+
+<figure markdown>
+  [![The six-stage retrieval path from scope filtering through graph traversal, hybrid keyword and vector search, reranking and token budgeting to grounding and citation, with what each stage protects shown beneath it](mssp-stack-diagrams/10-the-retrieval-path.png){ loading=lazy }](mssp-stack-diagrams/10-the-retrieval-path.png){ title="Open the full-resolution diagram" }
+  <figcaption markdown="span">**The retrieval path** — six stages, each one both an accuracy control and a confidentiality control. The retrieval set that comes out of it is also the audit trail.</figcaption>
+</figure>
+
+**Input:**
+
+- A task from the AI task catalogue, one client, and the graph.
+
+**Approach — Traverse First, Search Second, Rerank, Then Budget**
+
+The reflexive answer is retrieval-augmented generation over a pile of embedded text. That is
+the right family and the wrong shape for this data, because **the data here is not a pile of
+text.** A STIX object already knows what it is, who reported it, when, under what marking and
+what it is related to. Throwing that away to do a cosine-similarity lookup over paragraphs
+discards the most useful index in the system.
+
+So retrieval runs in six stages, and vector search is only one of them:
+
+| Stage | What it does | What it protects |
+|---|---|---|
+| **1. Scope** | Filter to one client, and to the markings that client's analysts may see. Applied inside the retrieval service, never expressed as an instruction in the prompt | Client separation, and TLP. A filter the model is *asked* to respect is not a filter |
+| **2. Traverse** | Walk the k-hop neighbourhood of the entities the task names — the actor, its campaigns, its techniques, the infrastructure and the reports attached to them | Completeness. Structure finds the related object that no phrasing of the question would have matched |
+| **3. Hybrid search** | For the unstructured part — report prose, analyst notes, collected posts — combine BM25 keyword matching with vector similarity over locally computed embeddings | Recall on exact strings that embeddings miss (a CVE id, a package name, a mutex) and on paraphrase that keywords miss |
+| **4. Rerank** | Score the merged candidate set against the actual question and cut it to what earns its place | Precision, and cost. Most of what the first three stages return is related but not relevant |
+| **5. Budget** | Fit the survivors to a token budget, ordered by confidence and recency, with the client context pack held in a stable prefix | The window limit, and the middle-of-context recall problem. It also makes the prefix cacheable, which is most of the cost |
+| **6. Ground and cite** | Require every claim in the output to name the object IDs it rests on, and drop any claim that names none | Hallucination. A sentence with no retrieved support does not reach an analyst |
+
+Report text is chunked at **section boundaries rather than by character count**, and every
+chunk keeps the STIX reference of the object it came from. That one detail is what makes a
+citation an object ID an analyst can open rather than a page number they have to go looking
+for.
+
+!!! danger "Embeddings are a disclosure channel, and they are usually forgotten"
+    Every control in the *Data Context and Its Risk* table below is about what goes into a
+    prompt. An embedding endpoint is the same disclosure with none of the attention: to embed
+    a collected post, a leaked field name or a client note, you must first send that text to
+    whoever computes the vector.
+
+    **Embeddings are therefore computed locally, in the hub, and the vector index stays in the
+    hub.** This costs CPU and it costs a model choice — a locally run embedding model will not
+    be the strongest available — and that is an accepted trade. The alternative is a quiet,
+    continuous export of exactly the material the rest of this design refuses to send.
+
+The retrieval set is not a by-product. **It is the audit trail**: each AI job's record stores
+the object IDs that were retrieved, the ones that survived reranking and the token budget that
+was applied, so "what was this assessment built from" is answerable without re-running
+anything.
+
+**Engineering consideration — The Two Failure Modes, and Neither Is Loud**
+
+- **Retrieval too narrow** produces a confident, well-written, wrong answer, because the model will happily reason over an incomplete set and has no way to know it was incomplete. This is the dangerous one, and it is measured as recall against the per-task gold set rather than noticed.
+- **Retrieval too wide** produces cost, latency and diluted attention, and is caught by the budget rather than by anyone's judgement.
+- **The reranker is another model**, so it inherits the determinism problem it is helping to solve. It is pinned to a version alongside the generation model, and both move only through the evaluation gate.
+
+**Output and handoff:**
+
+- A prompt assembled from a bounded, logged, client-scoped retrieval set — and the log that proves it.
+
+The important distinction is that **if it was not retrieved, it may not appear in the output.**
+
+---
+
+### Tools, MCP and How Far an Agent May Go
+
+!!! question "The Problem"
+    "Give the model an API key" is how most integrations begin, and it hands a system that can
+    be talked into things the entire authority of the account holding that key. The boundary
+    has to be the set of actions that exist at all, not the set of actions the model was asked
+    not to take.
+
+<figure markdown>
+  [![The tool surface as three columns — the read server exposing search, fetch, neighbour and report-text tools; the draft server exposing only draft creation and job records under separate credentials; and the actions deliberately not exposed anywhere including delete, merge, publish, marking changes and any push to SIEM, SOAR or EDR — above the bounded agent loop with its step budget and stop conditions](mssp-stack-diagrams/11-the-tool-surface.png){ loading=lazy }](mssp-stack-diagrams/11-the-tool-surface.png){ title="Open the full-resolution diagram" }
+  <figcaption markdown="span">**The tool surface** — the list of tools is the permission boundary. An action that is not implemented cannot be argued into existence by anything written in a collected post.</figcaption>
+</figure>
+
+**Input:**
+
+- A task, its retrieval set, and a tool allow-list belonging to that task.
+
+**Approach — The Tool List Is the Permission Boundary**
+
+The AI service reaches OpenCTI through **Model Context Protocol servers** rather than through
+a general-purpose API client. MCP describes itself as "an open-source standard for connecting
+AI applications to external systems" — the useful part here is unglamorous: a server declares
+the actions it offers, so the set is explicit, enumerable and reviewable in a way an API token
+is not. A tool that is not implemented cannot be reached by any wording.
+
+!!! info "What I am citing MCP for, and what is my own argument"
+    The protocol's own landing page defines what MCP is; it does not make the claim I am
+    building on. **That the declared tool list is therefore the permission boundary is my
+    design argument, not something the specification promises** — and it only holds because
+    the AI service refuses any call outside the task's allow-list before executing it. The
+    protocol makes the surface enumerable; the enforcement is still code I have to write.
+
+There are two servers, with separate credentials, and they are separate on purpose:
+
+| Server | Tools it exposes | Credentials | Why it is separate |
+|---|---|---|---|
+| **Read** | `search_entities`, `get_entity`, `get_neighbours`, `get_report_text`, `list_client_pirs` | A read-only token, restricted to one client's markings | Most jobs never need anything else. A job that only reads cannot change anything, whatever it is told |
+| **Draft** | `create_draft_note`, `create_draft_relationship`, `attach_job_record` | A separate token that can create drafts and nothing else | Writing is a distinct privilege, so it is a distinct credential — and jobs that process hostile collected text run with this server **detached** |
+| **Not exposed anywhere** | `delete`, `merge`, `publish`, change marking, change confidence, and every push to SIEM, SOAR, EDR, firewalls or a customer environment | — | These are not restricted. They do not exist in the tool surface, which is a stronger statement |
+
+!!! info "The model never gets a network path into the hub"
+    This is worth being precise about, because MCP diagrams usually draw an arrow from the
+    model to the server. That is not what happens here.
+
+    The **AI service in the hub is the MCP client.** The external model emits a tool call as
+    part of its response; the AI service validates that call against the allow-list for that
+    task, executes it locally against OpenCTI, and returns the result as data in the next
+    turn. The provider never reaches the hub, holds no credential for it, and has no route to
+    it. An injected instruction in a collected post can, at its very best, cause a tool call
+    that the allow-list rejects and the job log records.
+
+**Agents, and the honest version of what they are for.** An agentic loop earns its place in
+exactly one situation here: when a question needs **several dependent retrievals** and nobody
+can write them all in advance. *"Which of this campaign's named techniques does TDS have
+coverage for, and which of its indicators appear anywhere in our clients' supplier graph"* is
+three or four queries whose shape depends on the answer to the first. That is a loop, and
+writing it as a fixed pipeline means writing every branch.
+
+So agents exist, bounded:
+
+- **The loop is plan → retrieve → check → draft → stop**, and `check` is a real step: the output is validated against the task's JSON schema before anything is written.
+- **A step budget per job.** The current figure is an **estimate** — eight tool calls — to be replaced by a measured p95 once the task catalogue has run for a quarter. A job that hits the budget stops and escalates to the analyst rather than continuing.
+- **A tool allow-list per task**, not per service. The advisory-summarising task has no reason to reach the underground collection objects, and so it cannot.
+- **Structured output everywhere.** Every task returns JSON against a published schema, so the result is parsed rather than read. An output that does not validate is a failed job, not an interesting one.
+- **Determinism knobs set deliberately:** temperature at zero for extraction and mapping tasks, the model version pinned rather than floating on a provider alias, and prompts and schemas versioned in git so a change in output quality is attributable to a commit.
+
+!!! warning "Where an agent is not allowed to go, and why each line is there"
+    - **No write outside drafts.** Enforced by the draft server's token, not by the prompt.
+    - **No crossing clients.** The scope filter lives inside the retrieval service, so there is no code path that assembles two clients into one context — and therefore no prompt that can ask for one.
+    - **No unattended loop over hostile collected text.** Jobs that read underground or leak-site content run read-only, with the draft server detached, and their output goes to an analyst rather than into the graph.
+    - **No scheduling itself.** Agents are invoked by the workflow engine on a trigger that a human configured. An agent that can decide when it next runs has a budget and a blast radius nobody has reviewed.
+
+**Engineering consideration — What This Design Does Not Solve**
+
+- **An agent that can retrieve repeatedly can assemble a wider picture than any single prompt was reviewed for.** The per-job retrieval log makes that visible after the fact; it does not prevent it. The scope filter is the real control, which is why it is implemented in the server rather than the prompt.
+- **MCP is young.** The protocol, the server implementations and the surrounding tooling are all moving quickly, and pinning versions here matters as much as pinning the model. This is a Stage 1 integration built on a moving dependency, and it is listed in the risk register for that reason.
+- **Evaluation is the only thing holding the quality claim up.** Every boundary above is structural and verifiable. "The triage is good enough" is not, and it is only as true as the last time the gold set was re-run.
+
+**Output and handoff:**
+
+- A validated draft in OpenCTI, carrying its job record, its retrieval set and the name of the analyst who will validate it.
+
+The important distinction is that **the model asks for tools. It never holds them.**
+
+---
+
 ### Components
 
 | Component | Role | Stage |
 |---|---|---|
-| **AI service (orchestration)** | Reads records through `pycti`, builds client-scoped prompts from one context pack, applies the data rules, writes drafts back | Stage 1, hub |
-| **LiteLLM (model gateway)** | One endpoint to the providers; switch provider by configuration; budgets; personal-data masking | Stage 1, hub |
-| **Audit records** | Each AI job stored as an OpenCTI note with prompt reference, sources, output and validating analyst | Stage 1 |
-| **Langfuse (AI tracing)** | Detailed tracing when volume grows | Stage 2 |
+| **AI service (orchestration)** | Reads records through `pycti`, runs the retrieval path, acts as the **MCP client**, validates every tool call against the task allow-list, applies the data rules and writes drafts back | Stage 1, hub |
+| **Retrieval service** | Scope filter, k-hop traversal, hybrid search, reranking and token budgeting. The scope filter lives here rather than in a prompt | Stage 1, hub |
+| **Embedding service (local)** | Computes vectors inside the hub so that collected text never leaves it to be embedded | Stage 1, hub |
+| **Vector index** | Stores those embeddings beside the graph, chunked at section boundaries with the STIX reference kept on every chunk | Stage 1, hub |
+| **MCP server — read** | `search_entities`, `get_entity`, `get_neighbours`, `get_report_text`, `list_client_pirs`, under a read-only token | Stage 1, hub |
+| **MCP server — draft** | `create_draft_note`, `create_draft_relationship`, `attach_job_record`, under a separate draft-only token; detached for jobs that read hostile text | Stage 1, hub |
+| **Prompt and schema registry** | Prompts, JSON output schemas and pinned model versions, held in git so an output change is attributable to a commit | Stage 1 |
+| **LiteLLM (model gateway)** | One endpoint to the providers; switch provider by configuration; budgets; prompt caching on the stable prefix; personal-data masking | Stage 1, hub |
+| **Audit records** | Each AI job stored as an OpenCTI note with its prompt reference, **retrieval set**, tool calls, output and validating analyst | Stage 1 |
+| **Langfuse (AI tracing)** | Detailed tracing of retrieval and agent steps when volume grows | Stage 2 |
 
 ### Data Context and Its Risk
 
@@ -453,7 +713,7 @@ collection machine cannot reach client intelligence.
 | Watchlists to AIL framework | Reviewed file transfer | No standing network path |
 | Advisories to Vulnerability-Lookup to OpenCTI | Feeders; TDS matches imported by a small connector | Component lists stay local |
 | Feeds to OpenCTI | Connectors (MITRE ATT&CK, Ransomware.live, AlienVault OTX, Feodo Tracker); TAXII 2.1 | Scored by source reliability |
-| OpenCTI to AI service to models | Records and context pack; filtered prompts; drafts back | Under the data rules above |
+| OpenCTI to AI service to models | The **retrieved set** and the client context pack; filtered prompts; drafts back | Under the data rules above; retrieval and tool calls run inside the hub |
 | Hub to stakeholders | Email and tickets through Shuffle; TAXII 2.1; live streams | **Only after approval** |
 
 ---
@@ -534,11 +794,11 @@ on a separate isolated machine for OPSEC anyway.
 
 | Instance | Account | Runs | Type | vCPU | GiB | Disk GB |
 |---|---|---|---|:-:|:-:|:-:|
-| **EC2 #1 — Hub** | A | OpenCTI and services; MISP; Vulnerability-Lookup; Shuffle; Navigator; DeTT&CT; AI service | `m7i.4xlarge` | 16 | 64 | 1000 |
+| **EC2 #1 — Hub** | A | OpenCTI and services; MISP; Vulnerability-Lookup; Shuffle; Navigator; DeTT&CT; AI service; retrieval service, local embedding model and vector index; both MCP servers | `m7i.4xlarge` | 16 | 64 | 1000 |
 | **EC2 #2 — Collection** | B (isolated) | Tor, Lacus, AIL framework, feeders, TruffleHog | `m7i.4xlarge` | 16 | 64 | 1000 |
 | **Total** | | | | **32** | **128** | **2000** |
 
-- **Hub — documented:** OpenCTI publishes per-service minimums — platform 2 cores / ≥8 GB, each worker and connector 1 core / ≥128 MB, OpenSearch 2 cores / ≥8 GB / ≥16 GB SSD, Redis 1 core / ≥1 GB, RabbitMQ 1 core / ≥512 MB, MinIO 1 core / ≥128 MB. Together these come to roughly 9 cores and 18 GB. **Estimated:** headroom for Vulnerability-Lookup, Shuffle, Navigator and the AI service; 1 TB disk.
+- **Hub — documented:** OpenCTI publishes per-service minimums — platform 2 cores / ≥8 GB, each worker and connector 1 core / ≥128 MB, OpenSearch 2 cores / ≥8 GB / ≥16 GB SSD, Redis 1 core / ≥1 GB, RabbitMQ 1 core / ≥512 MB, MinIO 1 core / ≥128 MB. Together these come to roughly 9 cores and 18 GB. **Estimated:** headroom for Vulnerability-Lookup, Shuffle, Navigator, the AI service, the retrieval service, the **local embedding model** and the vector index; 1 TB disk. Embedding locally is a deliberate CPU cost accepted to keep collected text inside the hub, and it is the newest and least-measured load on this instance.
 - **Collection — documented:** the AIL FAQ specifies a **multi-core 64-bit processor**, a **minimum of 32 GB RAM** and **64 GB or more recommended**, and states that **Lacus should have dedicated hardware** because a browser is launched for each crawl. **Estimated:** 1 TB of storage to start, grown as measured.
 
 !!! danger "A correction to an earlier version of this proposal"
@@ -574,6 +834,7 @@ on a separate isolated machine for OPSEC anyway.
 | A second client joins the CTI service | Apply the Enterprise Edition licence; size for both clients |
 | OpenSearch memory pressure or RabbitMQ backlog | Resize EC2 #1, then move OpenSearch to its own instance |
 | AIL disk above 70% | Grow the volume |
+| Embedding throughput falls behind ingest, or retrieval p95 exceeds the task budget | Resize EC2 #1, then move the embedding service to its own instance |
 | Channel and code-search volume beats triage capacity | Enable AI triage earlier; add research accounts |
 | Service-level commitment to clients | Add a second platform node and OpenSearch replicas |
 
@@ -666,6 +927,9 @@ for PIR-01, PIR-03 and PIR-06.
 | Prompt injection from underground content | **High** | Collected text treated as data; no write tools beyond drafts |
 | Handling leaked samples during claim validation | **High** | Samples stay in the collection zone; legal-approved procedure; only field names leave it |
 | Collection traced back to Dhowline or TDS | **High** | Separate account; Tor egress; research personas |
+| **MCP and the retrieval layer are young dependencies** | **High** | Protocol version, server implementations, embedding model and reranker all pinned; the evaluation gate re-runs before any of them moves; the tool allow-list means a regression cannot widen what the AI can reach |
+| Retrieval too narrow produces a confident wrong answer | **High** | Recall measured against the per-task gold set; every output names the object IDs it rests on, and a claim with none is dropped |
+| Local embedding load outgrows the hub | Medium | Named growth trigger; the embedding service moves to its own instance |
 | Lacus sharing the collection instance | Medium | Against the AIL FAQ's advice; first growth trigger splits it out |
 | All hub services on one instance | Medium | Memory limits; daily snapshots; split or add HA on trigger |
 
@@ -704,8 +968,10 @@ route to certainty is one this service will not take.
 | 3 | Hosting region outside the GCC, with cross-region backups | Approve, subject to TDS written confirmation that its customer contracts permit it |
 | 4 | OpenCTI Community Edition now; Enterprise Edition when a second client joins | Approve |
 | 5 | Use of available external AI models under the data rules | Approve, subject to TDS consent |
-| 6 | Legal sign-off on collection, claim validation and the authorisation template | **Required before Phase 1** |
-| 7 | Staffing: four people from week 2, Senior CTI Analyst by Phase 2; P1 on-call rota | Approve |
+| 6 | **Local embeddings and the retrieval layer**, accepting the CPU cost so that collected text is never sent out to be vectorised | Approve — the alternative is a continuous export of exactly the material the data rules refuse to send |
+| 7 | **MCP read and draft servers with separate credentials**, and no tool for delete, merge, publish or any push outside OpenCTI | Approve in Phase 3, with the tool list reviewed at each release |
+| 8 | Legal sign-off on collection, claim validation and the authorisation template | **Required before Phase 1** |
+| 9 | Staffing: four people from week 2, Senior CTI Analyst by Phase 2; P1 on-call rota | Approve |
 
 ---
 
@@ -718,8 +984,9 @@ intelligence useful to each of them is not the tooling but the requirements: TDS
 turn the same sources into found credentials before they are sold, validated answers to
 public claims, prioritised exposure across an estate and everything it ships, supply-chain
 alerts in both directions, and adversary packages every Dhowline team can act on. AI is
-embedded at defined steps to triage, translate, extract and draft — and analysts and the
-Client CTI Lead stay accountable for every judgment and release.
+embedded at defined steps to triage, translate, extract and draft, over a retrieval set that is
+logged and a tool list that is short — and analysts and the Client CTI Lead stay accountable
+for every judgment and release.
 
 That ordering is the thesis of this series. **The process has to be defined before a model can
 accelerate it, and the boundaries have to be credentials rather than sentences.**
@@ -771,6 +1038,8 @@ corrected above and the correction is noted here.
     The gateway and the provider terms the data rules depend on.
 
     - **LiteLLM** — [BerriAI/litellm](https://github.com/BerriAI/litellm) — **Verified MIT.** One endpoint across providers, so switching provider is a configuration change rather than a rewrite.
+    - **Model Context Protocol** — [modelcontextprotocol.io](https://modelcontextprotocol.io/) — **Verified:** the site describes MCP as "an open-source standard for connecting AI applications to external systems" and likens it to "a USB-C port for AI applications". **Not verified there:** the landing page does not state that a server exposes an enumerable tool list a client can enumerate and call, and it names no maintainer, spec version or licence. The "tool list is the permission boundary" argument above is mine, and the enforcement sits in the AI service rather than in the protocol.
+    - **Liu, Lin, Hewitt, Paranjape, Bevilacqua, Petroni and Liang** — [*Lost in the Middle: How Language Models Use Long Contexts*](https://arxiv.org/abs/2307.03172) (arXiv preprint; the record notes acceptance in TACL, 2023) — **Verified:** performance "is often highest when relevant information occurs at the beginning or end of the input context" and "significantly degrades when models must access relevant information in the middle of long contexts". The reason stage 5 of the retrieval path budgets and orders rather than concatenating.
     - Provider terms that the "excludes training, zero retention where eligible" control rests on: [Anthropic commercial terms](https://www.anthropic.com/legal/commercial-terms) · [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data) · [Z.AI privacy policy](https://docs.z.ai/legal-agreement/privacy-policy).
 
 === "Hosting & Context"
