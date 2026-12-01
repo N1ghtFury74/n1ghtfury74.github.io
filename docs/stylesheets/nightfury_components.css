@@ -751,6 +751,15 @@ html {
 }
 
 .md-typeset .md-typeset__table > table {
+  /* Material leaves the table itself at `display: inline-block`. An
+     inline-block is not a table box, so the table-layout algorithm never
+     runs on it: `width: 100%` sizes the BLOCK, while the anonymous table
+     inside still shrink-wraps to its content. Measured on the published
+     claim-rating table, the block was 1032px and the rows 778px -- 254px,
+     a quarter of the width, of dead space inside the border. Every table
+     on the blog narrower than its column had it. Restoring `display:
+     table` is what makes the two width rules below mean anything. */
+  display: table;
   width: 100%;
   /* Auto layout, so a prose column takes the room and a key column
      does not. A table may still exceed 100% when its min-content width
