@@ -61,6 +61,7 @@ plugins:
         - Threat Hunting
         - Detection Engineering
         - Security Engineering
+        - Agentic Operations
         - DFIR
         - Adversary Emulation
         - Cyber Deception
